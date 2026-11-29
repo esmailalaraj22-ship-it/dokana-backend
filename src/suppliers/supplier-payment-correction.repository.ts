@@ -26,6 +26,10 @@ import {
 } from '../money-movements/money-movement-identity';
 import { MoneyMovementPostingRepository } from '../money-movements/money-movement-posting.repository';
 import { OwnerLedgerPostingRepository } from '../owner-ledger/owner-ledger-posting.repository';
+import {
+  OwnerFundingReimbursedError,
+  ownerFundingReimbursedFailure,
+} from '../owner-ledger/owner-reimbursement-attribution';
 import type {
   SupplierPaymentAllocationCommand,
   SupplierPaymentSource,
@@ -117,6 +121,7 @@ interface TargetDescriptor {
 }
 
 const correctionFailureDefinitions = {
+  OWNER_FUNDING_REIMBURSED: ownerFundingReimbursedFailure,
   SUPPLIER_PAYMENT_CORRECTION_TARGET_INTEGRITY_CONFLICT: {
     code: 'SUPPLIER_PAYMENT_CORRECTION_TARGET_INTEGRITY_CONFLICT',
     message: 'Supplier Payment correction target is inconsistent.',
@@ -998,6 +1003,7 @@ export class SupplierPaymentCorrectionRepository {
   }
 
   private knownFailure(error: unknown): SupplierPaymentCorrectionFailure | undefined {
+    if (error instanceof OwnerFundingReimbursedError) return ownerFundingReimbursedFailure;
     if (error instanceof SupplierPaymentCorrectionRejectedError) return error.error;
     if (error instanceof SupplierPaymentRejectedError) return error.result.error;
     return undefined;

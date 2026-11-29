@@ -3,6 +3,10 @@ import { sql } from 'drizzle-orm';
 
 import { DatabaseService } from '../database/database.service';
 import type { DatabaseTransaction, TenantTransactionContext } from '../database/database.types';
+import {
+  expenseCorrectionEvents,
+  expenseRecognitionEvents,
+} from '../expenses/expense-reporting-events';
 import type {
   CustomerReceivableReportRow,
   CustomerReceivableReportTotals,
@@ -91,6 +95,7 @@ interface SalesInput extends ReportPageInput {
 }
 
 interface ExpenseInput extends ReportPageInput {
+  cursorEventType?: string | null;
   categoryId?: string;
   status: 'posted' | 'cancelled' | 'all';
 }
@@ -187,11 +192,10 @@ export class ReportsRepository {
             ${periodFilter}
           group by 1
           union all
-          select date_trunc(${period}, expense_at at time zone 'Asia/Hebron')::date,
+          select date_trunc(${period}, business_date)::date,
             0, 0, 0, 0, 0, sum(amount_minor), 0, 0, 0, 0, 0
-          from ledger.expenses
-          where store_id=${context.storeId}::uuid and status='posted'
-            and (expense_at at time zone 'Asia/Hebron')::date between ${input.fromDate}::date and ${input.toDate}::date
+          from (${expenseRecognitionEvents(context.storeId)}) expense_events
+          where business_date between ${input.fromDate}::date and ${input.toDate}::date
             ${periodFilter}
           group by 1
           union all
@@ -315,9 +319,8 @@ export class ReportsRepository {
             ${periodFilter}
         ), expenses_summary as (
           select coalesce(sum(amount_minor),0)::bigint as expenses_minor
-          from ledger.expenses
-          where store_id=${context.storeId}::uuid and status='posted'
-            and (expense_at at time zone 'Asia/Hebron')::date between ${input.fromDate}::date and ${input.toDate}::date
+          from (${expenseRecognitionEvents(context.storeId)}) expense_events
+          where posting_date between ${input.fromDate}::date and ${input.toDate}::date
             ${periodFilter}
         ), losses_summary as (
           select coalesce(sum(-value_delta_minor) filter (where cost_status='known'),0)::bigint as losses_minor,
@@ -456,9 +459,9 @@ export class ReportsRepository {
     input: ExpenseInput,
   ): Promise<ReportPageData<ExpenseReportRow, ExpenseReportTotals>> {
     return this.database.withTenantSnapshotTransaction(context, async (transaction) => {
+      const events = expenseRecognitionEvents(context.storeId);
       const filter = sql`
-        e.store_id=${context.storeId}::uuid and e.status in ('posted','cancelled')
-        and (e.expense_at at time zone 'Asia/Hebron')::date between ${input.fromDate}::date and ${input.toDate}::date
+        e.business_date between ${input.fromDate}::date and ${input.toDate}::date
         ${input.accountingPeriodId ? sql`and e.accounting_period_id=${input.accountingPeriodId}::uuid` : sql``}
         ${input.categoryId ? sql`and e.category_id=${input.categoryId}::uuid` : sql``}
         ${input.status === 'all' ? sql`` : sql`and e.status=${input.status}`}
@@ -467,36 +470,41 @@ export class ReportsRepository {
         ? await this.historicalAnchor(
             transaction,
             sql`
-            select e.expense_at as "occurredAt" from ledger.expenses e
-            where ${filter} and e.id=${input.cursorId}::uuid limit 1
+            select e.expense_at as "occurredAt" from (${events}) e
+            where ${filter} and e.id=${input.cursorId}::uuid
+              and e.event_type=${input.cursorEventType ?? 'recognition'} limit 1
           `,
           )
         : null;
       const continuation = anchor
-        ? sql`and (e.expense_at<${anchor} or (e.expense_at=${anchor} and e.id<${input.cursorId}::uuid))`
+        ? sql`and (e.expense_at<${anchor} or (e.expense_at=${anchor} and
+            (e.event_type>${input.cursorEventType ?? 'recognition'} or
+              (e.event_type=${input.cursorEventType ?? 'recognition'} and e.id<${input.cursorId}::uuid))))`
         : sql``;
       const rows = await transaction.execute<ExpensePhysicalRow>(sql`
-        select e.id, e.category_id as "categoryId", c.name as "categoryName", e.description,
+        select e.id, e.expense_id as "expenseId", e.event_type as "eventType",
+          e.correction_operation_id as "correctionOperationId",
+          e.category_id as "categoryId", c.name as "categoryName", e.description,
           e.status, e.payment_timing as "paymentTiming", e.amount_minor::text as "amountMinor",
           coalesce(b.paid_minor,0)::text as "paidMinor",
           coalesce(b.due_minor,0)::text as "outstandingMinor",
-          (e.expense_at at time zone 'Asia/Hebron')::date::text as "businessDate",
-          (e.expense_at at time zone 'Asia/Hebron')::date::text as "postingDate",
+          e.business_date::text as "businessDate", e.posting_date::text as "postingDate",
           e.accounting_period_id as "accountingPeriodId", e.expense_at as "occurredAt"
-        from ledger.expenses e
+        from (${events}) e
         left join ledger.expense_categories c on c.store_id=e.store_id and c.id=e.category_id
-        left join ledger.v_expense_balances b on b.store_id=e.store_id and b.expense_id=e.id
+        left join ledger.v_expense_balances b on b.store_id=e.store_id
+          and b.expense_id=e.expense_id and e.event_type='recognition'
         where ${filter} ${continuation}
-        order by e.expense_at desc, e.id desc limit ${input.limit + 1}
+        order by e.expense_at desc, e.event_type, e.id desc limit ${input.limit + 1}
       `);
       const totals = await transaction.execute<ExpenseReportTotals & Record<string, unknown>>(sql`
         select count(*)::integer as "rowCount",
-          coalesce(sum(e.amount_minor) filter (where e.status='posted'),0)::text as "recognizedMinor",
-          coalesce(sum(e.amount_minor) filter (where e.status='cancelled'),0)::text as "cancelledMinor",
-          coalesce(sum(b.paid_minor) filter (where e.status='posted'),0)::text as "paidMinor",
-          coalesce(sum(b.due_minor) filter (where e.status='posted'),0)::text as "outstandingMinor"
-        from ledger.expenses e left join ledger.v_expense_balances b
-          on b.store_id=e.store_id and b.expense_id=e.id
+          coalesce(sum(e.amount_minor),0)::text as "recognizedMinor",
+          coalesce(sum(-e.amount_minor) filter (where e.event_type='reversal'),0)::text as "cancelledMinor",
+          coalesce(sum(b.paid_minor),0)::text as "paidMinor",
+          coalesce(sum(b.due_minor),0)::text as "outstandingMinor"
+        from (${events}) e left join ledger.v_expense_balances b
+          on b.store_id=e.store_id and b.expense_id=e.expense_id and e.event_type='recognition'
         where ${filter}
       `);
       const page = this.takePage(
@@ -1013,11 +1021,9 @@ export class ReportsRepository {
       union all
 
       select e.id, 'expense_correction', 'cancelled', e.status::text, null::text,
-        e.amount_minor::text, null::text, null::uuid, null::uuid,
-        (e.expense_at at time zone 'Asia/Hebron')::date::text,
-        (e.expense_at at time zone 'Asia/Hebron')::date, e.accounting_period_id,
-        coalesce(e.cancelled_at,e.updated_at)
-      from ledger.expenses e where e.store_id=${storeId}::uuid and e.status='cancelled'
+        e.amount_minor::text, null::text, e.expense_id, e.replacement_id,
+        e.business_date::text, e.posting_date, e.accounting_period_id, e.expense_at
+      from (${expenseCorrectionEvents(storeId)}) e
 
       union all
 
@@ -1174,15 +1180,16 @@ export class ReportsRepository {
   }
 
   private expenseTotals(rows: ExpenseReportRow[]): ExpenseReportTotals {
-    const posted = rows.filter((row) => row.status === 'posted');
     return {
       rowCount: rows.length,
-      recognizedMinor: this.sum(posted.map((row) => row.amountMinor)),
+      recognizedMinor: this.sum(rows.map((row) => row.amountMinor)),
       cancelledMinor: this.sum(
-        rows.filter((row) => row.status === 'cancelled').map((row) => row.amountMinor),
+        rows
+          .filter((row) => row.eventType === 'reversal')
+          .map((row) => (-BigInt(row.amountMinor)).toString()),
       ),
-      paidMinor: this.sum(posted.map((row) => row.paidMinor)),
-      outstandingMinor: this.sum(posted.map((row) => row.outstandingMinor)),
+      paidMinor: this.sum(rows.map((row) => row.paidMinor)),
+      outstandingMinor: this.sum(rows.map((row) => row.outstandingMinor)),
     };
   }
 

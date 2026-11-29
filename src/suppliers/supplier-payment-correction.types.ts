@@ -43,6 +43,7 @@ export interface SupplierPaymentCorrectionResponse {
 }
 
 export type SupplierPaymentCorrectionFailureCode =
+  | 'OWNER_FUNDING_REIMBURSED'
   | SupplierPaymentFailureCode
   | 'SUPPLIER_PAYMENT_CORRECTION_TARGET_INTEGRITY_CONFLICT'
   | 'SUPPLIER_PAYMENT_CORRECTION_TARGET_NOT_ACTIVE'

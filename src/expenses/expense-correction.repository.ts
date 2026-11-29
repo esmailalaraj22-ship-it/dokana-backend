@@ -6,6 +6,8 @@ import {
   AccountingPeriodPostingContextService,
 } from '../accounting-periods/accounting-period-posting-context.service';
 import type { AccountingPeriodPostingContext } from '../accounting-periods/accounting-period-posting-context.types';
+import { deriveAccountingPeriodId } from '../accounting-periods/accounting-period-identity';
+import { parseAccountingPostingDate } from '../accounting-periods/accounting-posting-date';
 import { AccountingPeriodIntegrityError } from '../accounting-periods/accounting-period-provisioning.service';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -25,6 +27,10 @@ import {
 } from '../money-movements/money-movement-identity';
 import { MoneyMovementPostingRepository } from '../money-movements/money-movement-posting.repository';
 import { OwnerLedgerPostingRepository } from '../owner-ledger/owner-ledger-posting.repository';
+import {
+  OwnerFundingReimbursedError,
+  ownerFundingReimbursedFailure,
+} from '../owner-ledger/owner-reimbursement-attribution';
 import type {
   ExpensePaymentCorrectionCommand,
   ExpenseRecognitionCorrectionCommand,
@@ -124,6 +130,7 @@ interface OwnerFundingRow {
 type FundingRow = MoneyFundingRow | OwnerFundingRow;
 
 const failures: Readonly<Record<ExpenseCorrectionFailureCode, ExpenseCorrectionFailure>> = {
+  OWNER_FUNDING_REIMBURSED: ownerFundingReimbursedFailure,
   ACCOUNTING_PERIOD_INTEGRITY_CONFLICT: {
     code: 'ACCOUNTING_PERIOD_INTEGRITY_CONFLICT',
     message: 'Accounting Period identity or boundaries are inconsistent.',
@@ -414,6 +421,31 @@ export class ExpenseCorrectionRepository {
       .returning({ version: expenses.version });
     const cancelledRow = cancelled[0];
     if (!cancelledRow) reject('EXPENSE_CORRECTION_TARGET_NOT_ACTIVE');
+
+    if (command.kind === 'edit') {
+      const replacementDate = parseAccountingPostingDate(
+        this.requireReplacementPostingDate(replacementPostingDate),
+      );
+      const replacementPeriodId = deriveAccountingPeriodId(
+        context.storeId,
+        replacementDate.periodYear,
+        replacementDate.periodMonth,
+      );
+      if (replacementPeriodId !== posting.accountingPeriodId) {
+        // S4F2-F03: only period creation receives an internal identity. The
+        // replacement command and all business/replay fact identities stay intact.
+        await this.resolvePosting(
+          transaction,
+          context,
+          deriveMoneyFactOperationId(
+            context.storeId,
+            command.operationId,
+            `accounting-period-provision:replacement:${replacementPeriodId}`,
+          ),
+          replacementDate.value,
+        );
+      }
+    }
 
     const replacement =
       command.kind === 'edit'
@@ -1228,6 +1260,7 @@ export class ExpenseCorrectionRepository {
   }
 
   private knownFailure(error: unknown): ExpenseCorrectionFailure | undefined {
+    if (error instanceof OwnerFundingReimbursedError) return ownerFundingReimbursedFailure;
     if (error instanceof ExpenseCorrectionRejectedError) return error.error;
     if (error instanceof ExpenseRecognitionRejectedError) {
       return failures[error.result.error.code];

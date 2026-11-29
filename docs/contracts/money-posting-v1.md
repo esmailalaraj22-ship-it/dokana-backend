@@ -318,6 +318,94 @@ money balances). Owner **reimbursement**, however, represents repayment of an ac
 liability and must be validated by S10.3 against the authoritative outstanding liability
 (`store_owes_owner_minor`) under an appropriate serialization; it is not a general withdrawal.
 
+### S4F2-F01 — Approved Owner reimbursement attribution (0040)
+
+The Backend Owner approved Option A and deterministic FIFO for new reimbursements.
+`ledger.owner_reimbursement_allocations` records Store, reimbursement owner-entry,
+originating funding owner-entry, and positive bigint minor-unit amount. It is immutable
+dependency history, not another balance ledger. Owner liability/equity and Money remain
+derived exclusively from their existing ledgers. API reimbursement requests and responses
+retain their existing shape; clients do not select funding.
+
+Eligible claims are unreversed positive-liability, zero-equity `owner_loan_to_store`,
+`owner_paid_expense`, and `owner_paid_supplier` facts. Immediate Expense funding and
+later Expense Payments both use `owner_paid_expense`. An applied owner-loan replacement
+also establishes a new claim: its positive `correction` fact must have no `reversal_of_id`
+and belong to `accounting_correction.replacement.owner_loan`. Inverse bookkeeping facts
+and equity-only entries never establish claims.
+
+Reimbursement allocates remaining capacity in ascending `occurred_at`, then PostgreSQL
+UUID order. Its allocations must sum to the reimbursement amount. The allocation UUID
+uses the existing Money fact namespace with Store UUID, reimbursement-entry UUID, and
+`owner-reimbursement-allocation:<canonical funding-entry UUID>` as discriminator.
+The reimbursement/funding pair is unique within the Store.
+
+An allocation consumes capacity only while no authoritative owner inverse references
+its reimbursement entry. Reversal preserves the original allocation and releases that
+exact amount; it never recomputes FIFO. A replacement reimbursement creates new allocations
+against then-current capacity after its original reimbursement has been reversed.
+
+Any active allocation against a funding origin blocks its removal, even if unrelated
+Store-wide liability is sufficient or a replacement would add liability. Expense,
+Expense Payment, Supplier Payment, and owner-loan corrections return HTTP 409
+`OWNER_FUNDING_REIMBURSED`. Reverse the dependent reimbursement explicitly, then retry
+with a new correction operation ID. Completed/rejected operation replay remains frozen
+under the existing idempotency contract.
+
+Reimbursement and its corrections already acquire the Store UPDATE lock before fact
+locks. Funding writers/corrections hold the Store SHARE lock (owner-loan corrections
+hold UPDATE). Allocation and funding-dependency checks use that existing lock order;
+no unlocked aggregate is used to admit concurrent reimbursement. The financial facts,
+allocations, audit records, change evidence for existing economic roots, and operation
+outcome commit or roll back together. Allocation has no independent business date or
+accounting period; its economics belong to the referenced reimbursement.
+
+Deployment/rollback: stop writers during the pre-release 0039→0040 transition. Inspect
+all historical reimbursements through the approved administrative connection before
+applying 0040; FORCE RLS means a migrator's visible-row check alone is not a global
+historical-data inventory. Do not fabricate historical attribution. Meaningful old
+unallocated reimbursements require a Backend Owner decision. Deploy allocation-aware
+code with 0040; do not roll back to writers that omit attribution after it is enabled.
+Never delete allocation or ledger history as a rollback procedure.
+
+The new relation follows composite Store foreign keys, forced RLS, runtime SELECT/INSERT
+only, and append-only/audit triggers. It is server-derived dependency metadata; no new
+offline mutation or public change-feed entity is introduced here. Future synchronization
+and restore contracts must account for this durable relation without treating it as an
+extra financial effect. Existing immutable database reference baseline remains unchanged;
+0040 and the reviewed Drizzle schema define the additive physical contract.
+
+### Stage 4F.2 approved Expense correction period reporting
+
+Backend Owner decision S4F2-04, Option B: preserve Expense recognition in its
+original period P1. Cancellation contributes the signed negative recognition
+amount in correction period P2. A replacement contributes its own positive
+recognition in its independently resolved period. Cancelling in the same period
+nets recognition to zero; cancelling later never restates the original period.
+
+Expense, profit, daily/monthly, and dashboard recognition reads use the same
+projection of original Expense facts plus applied `expenses.cancel` / `expenses.edit`
+outcomes. Existing durable correction responses supply the signed amount, occurrence,
+business date, posting date, period and replacement lineage. Replays contribute no
+additional event. This is a read projection, not another ledger or migration, and
+requires retaining the existing durable processed-operation outcomes with the facts.
+
+Expense report rows identify `eventType` (`recognition` or `reversal`), the original
+`expenseId`, and nullable `correctionOperationId`. A reversal row's `id` is its
+correction operation UUID; consumers identify a row by `(eventType, id)`. Signed
+`amountMinor` and `recognizedMinor` include counter-effects. `cancelledMinor` is the
+positive magnitude of reversal events in the selected period. Current root status
+continues to govern the status filter; current paid/outstanding amounts attach only
+to recognition rows and are not historical settlement snapshots. Date/period filters
+apply to each event's own dates and period. Expense cursors are version-scoped and
+include event type, so old cursors fail closed and require restarting pagination.
+
+Expense correction activity is dated and grouped in the correction period, with
+`reversalOfId` identifying the Expense and `replacementId` identifying the replacement
+when present. This policy changes recognition reporting only; payment settlement,
+Money and Owner ledger economics, closed-period admission, and immutable original
+amount/date/period facts remain governed by their existing posting contracts.
+
 ## 5. Security, Offline, and Read Boundaries
 
 Store/user/device identity is taken only from trusted runtime context; request bodies never

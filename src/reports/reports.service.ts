@@ -151,6 +151,7 @@ export class ReportsService {
     this.assertDateRange(query.fromDate, query.toDate, MAX_REPORT_RANGE_DAYS);
     const status = query.status ?? 'all';
     const scope = [
+      'expense-period-effects-v1',
       query.fromDate,
       query.toDate,
       query.accountingPeriodId ?? null,
@@ -168,9 +169,10 @@ export class ReportsService {
             status,
             limit,
             cursorId: cursor?.anchorId ?? null,
+            cursorEventType: cursor?.anchorType ?? null,
           }),
         ),
-      (row) => ({ id: row.id, type: null }),
+      (row) => ({ id: row.id, type: row.eventType }),
       'businessDate',
       {
         fromDate: query.fromDate,
@@ -179,6 +181,7 @@ export class ReportsService {
         categoryId: query.categoryId ?? null,
         status,
       },
+      true,
     );
   }
 

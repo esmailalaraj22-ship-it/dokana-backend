@@ -54,6 +54,7 @@ export interface AccountingCorrectionMutationResponse {
 }
 
 export type AccountingCorrectionFailureCode =
+  | 'OWNER_FUNDING_REIMBURSED'
   | 'ACCOUNTING_CORRECTION_DOMAIN_MISMATCH'
   | 'ACCOUNTING_CORRECTION_NO_OP'
   | 'ACCOUNTING_CORRECTION_TARGET_INTEGRITY_CONFLICT'

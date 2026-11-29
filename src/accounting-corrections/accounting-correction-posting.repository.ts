@@ -28,6 +28,11 @@ import { MoneyMovementPostingRepository } from '../money-movements/money-movemen
 import { MoneyTransferPostingRepository } from '../money-transfers/money-transfer-posting.repository';
 import type { PostedMoneyTransfer } from '../money-transfers/money-transfer.types';
 import { OwnerLedgerPostingRepository } from '../owner-ledger/owner-ledger-posting.repository';
+import {
+  assertOwnerFundingUnconsumed,
+  OwnerFundingReimbursedError,
+  ownerFundingReimbursedFailure,
+} from '../owner-ledger/owner-reimbursement-attribution';
 import { parseStoredAccountingCorrectionResponse } from './accounting-correction-response';
 import type {
   AccountingCorrectionCommandInput,
@@ -193,6 +198,7 @@ const DOMAIN_DESCRIPTORS: Record<AccountingCorrectionDomain, DomainDescriptor> =
 const failureDefinitions: Readonly<
   Record<AccountingCorrectionFailureCode, AccountingCorrectionFailure>
 > = {
+  OWNER_FUNDING_REIMBURSED: ownerFundingReimbursedFailure,
   ACCOUNTING_CORRECTION_DOMAIN_MISMATCH: {
     code: 'ACCOUNTING_CORRECTION_DOMAIN_MISMATCH',
     message: 'The target is not an approved event in this correction domain.',
@@ -693,6 +699,9 @@ export class AccountingCorrectionPostingRepository {
   ): Promise<void> {
     if (target.domain !== 'owner_loan' && target.domain !== 'owner_reimbursement') {
       return;
+    }
+    if (target.domain === 'owner_loan') {
+      await assertOwnerFundingUnconsumed(transaction, storeId, target.ownerEntry.id);
     }
     const rows = await transaction
       .select({ liability: ownerPosition.storeOwesOwnerMinor })
@@ -1338,6 +1347,9 @@ export class AccountingCorrectionPostingRepository {
     operationId: string,
     error: unknown,
   ): Promise<AccountingCorrectionMutationResult> {
+    if (error instanceof OwnerFundingReimbursedError) {
+      error = new AccountingCorrectionRejectedError(failure('OWNER_FUNDING_REIMBURSED'));
+    }
     if (!(error instanceof AccountingCorrectionRejectedError)) {
       throw error;
     }

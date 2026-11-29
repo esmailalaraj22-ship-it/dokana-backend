@@ -25,6 +25,10 @@ import {
 import { MoneyMovementPostingRepository } from '../money-movements/money-movement-posting.repository';
 import type { PostedMoneyMovement } from '../money-movements/money-movement.types';
 import { parseStoredOwnerLedgerMutationResponse } from './owner-ledger-response';
+import {
+  allocateOwnerReimbursement,
+  assertOwnerFundingUnconsumed,
+} from './owner-reimbursement-attribution';
 import type {
   OpeningBalanceCommandInput,
   OwnerLedgerCommandInput,
@@ -449,6 +453,9 @@ export class OwnerLedgerPostingRepository {
       reversalOfId?: string | null;
     },
   ): Promise<PostedOwnerLedgerEntry> {
+    if (spec.reversalOfId && spec.ownerLiabilityDeltaMinor < 0n) {
+      await assertOwnerFundingUnconsumed(transaction, context.storeId, spec.reversalOfId);
+    }
     const rows = await transaction
       .insert(ownerLedgerEntries)
       .values({
@@ -481,6 +488,18 @@ export class OwnerLedgerPostingRepository {
     const row = rows[0];
     if (!row) {
       throw new Error('Owner Ledger insertion did not return a row.');
+    }
+    if (
+      !spec.reversalOfId &&
+      spec.ownerLiabilityDeltaMinor < 0n &&
+      (spec.entryType === 'owner_reimbursement' || spec.entryType === 'correction')
+    ) {
+      await allocateOwnerReimbursement(
+        transaction,
+        context.storeId,
+        spec.id,
+        -spec.ownerLiabilityDeltaMinor,
+      );
     }
     return {
       id: row.id,

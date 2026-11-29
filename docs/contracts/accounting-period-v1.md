@@ -164,6 +164,18 @@ The inserted row records the trusted device and the enclosing stable `operationI
 Concurrent losing writers use the existing canonical row and do not create a second
 period or a second period effect. There is no automatic prior-month closure.
 
+S4F2-F03 Backend Owner exception: an Expense correction-with-replacement that
+requires a distinct replacement period uses an internal deterministic provisioning
+operation ID for that replacement period's creation only. It is derived through
+the Stage 3B `deriveMoneyFactOperationId` convention from trusted Store UUID,
+enclosing correction operation UUID, and discriminator
+`accounting-period-provision:replacement:<canonical replacement period UUID>`.
+Correction-period creation retains the enclosing operation ID. Existing periods
+retain their original provenance; the same-period case creates no second identity.
+This internal ID is not a client business operation or a second processed operation.
+Business identities, replay, lineage, canonical period IDs/boundaries, locking and
+lifecycle rules remain unchanged. The exception is not generalized to other workflows.
+
 ## 7. Public and Internal Lifecycle
 
 The public Product lifecycle is:

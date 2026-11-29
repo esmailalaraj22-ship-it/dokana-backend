@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { expenseRecognitionEvents } from '../expenses/expense-reporting-events';
 
 import { DatabaseService } from '../database/database.service';
 import type { DatabaseTransaction, TenantTransactionContext } from '../database/database.types';
@@ -153,10 +154,8 @@ export class DashboardRepository {
           ), 0)::bigint as credit_sales_minor,
           coalesce((
             select sum(e.amount_minor)
-            from ledger.expenses e, boundary b
-            where e.store_id = ${storeId}::uuid
-              and e.status = 'posted'
-              and (e.expense_at at time zone 'Asia/Hebron')::date = b.business_date
+            from (${expenseRecognitionEvents(storeId)}) e, boundary b
+            where e.business_date = b.business_date
           ), 0)::bigint as expenses_recognized_minor,
           coalesce((
             select sum(sp.amount_minor)

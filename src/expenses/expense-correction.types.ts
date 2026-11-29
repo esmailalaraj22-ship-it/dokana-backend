@@ -68,6 +68,7 @@ export type ExpenseCorrectionResponse =
   ExpenseRecognitionCorrectionResponse | ExpensePaymentCorrectionResponse;
 
 export type ExpenseCorrectionFailureCode =
+  | 'OWNER_FUNDING_REIMBURSED'
   | 'ACCOUNTING_PERIOD_INTEGRITY_CONFLICT'
   | 'ACCOUNTING_PERIOD_NOT_POSTING_ELIGIBLE'
   | 'EXPENSE_ALREADY_SETTLED'

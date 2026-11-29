@@ -120,6 +120,9 @@ export interface SalesReportTotals {
 
 export interface ExpenseReportRow {
   id: string;
+  expenseId: string;
+  eventType: 'recognition' | 'reversal';
+  correctionOperationId: string | null;
   categoryId: string | null;
   categoryName: string | null;
   description: string;

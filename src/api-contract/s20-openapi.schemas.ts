@@ -373,6 +373,9 @@ export const S20_COMPONENT_SCHEMAS: SchemasObject = {
 
   ExpenseReportRow: object({
     id: uuid,
+    expenseId: uuid,
+    eventType: stringEnum(['recognition', 'reversal']),
+    correctionOperationId: nullableUuid,
     categoryId: nullableUuid,
     categoryName: nullableString,
     description: { type: 'string' },
