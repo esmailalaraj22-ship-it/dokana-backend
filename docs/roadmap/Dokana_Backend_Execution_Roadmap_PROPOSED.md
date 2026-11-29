@@ -3394,3 +3394,83 @@ date buckets and use persisted period filters; no presentation-only downgrade wa
 **Stage 4F deferrals:** Expenses, Owner ledger, transfers, account presentation and wider
 report consistency remain uninvestigated. **Stage 4E PASS - ready for Stage 4F under the
 owner's progression gate. Stage 4F was not started.**
+
+### Independent Stage 4F closure - 2026-11-29
+
+Resumed Stage 4F.2 from `6de8b27c8091b6c680bc5d633b6acff8d5300fe3` on `main`.
+Preserved reconnaissance, failing proofs and completed checkpoints. Candidate order:
+01, 03, 04, 06, 02, 05, 07, FINAL. **All seven candidates PASS.**
+
+| Candidate | Runtime disposition |
+| --- | --- |
+| S4F2-01 | PASS; durable deterministic FIFO attribution, full/partial reimbursement protection, exact release on reversal, fresh replacement capacity, multiple origins/reimbursements, concurrency, rollback, replay, RLS and narrow Expense/Supplier/Owner-loan compatibility. |
+| S4F2-03 | PASS; transfer original/inverse/replacement lineage, exact account legs, zero Store net and P&L, admission failures and rollback after the first leg. |
+| S4F2-04 | PASS; approved Option B preserves P1 recognition, posts the negative counter-effect and correction activity in P2, and recognizes replacement in its own period. Closed original period, same-period netting, replay and typed event pagination verified. Provisioning variants A-E, concurrency and rollback verified after F03 remediation. |
+| S4F2-06 | PASS; raw Money sums match canonical views and reads above the JavaScript safe-integer limit. All-account Money remains distinct from active/available liquidity; Owner liability and equity reconcile independently. |
+| S4F2-02 | PASS; Expense 1000 settled by Money 300, Owner 200, Money 500 is recognized once: paid 1000, due 0, Money -800, liability +200, equity 0. Overpayment rejects without financial effects; immediate Money/Owner modes remain correct. |
+| S4F2-05 | PASS; positive, negative and zero opening Money, immutable reversal/replacement and one-original protection; zero opening creates no movement; no Revenue, Expense, liability or equity effect. |
+| S4F2-07 | PASS; one combined fixture reconciles recognition versus settlement dates, Owner funding versus Money outflow, Opening/transfer/Owner effects, dashboard, liquidity, profit and Money reporting. |
+
+Confirmed findings: **Critical 0 / High 2 FIXED / Medium 1 FIXED / Low 0**;
+unresolved findings **0** within this bounded review.
+
+- **S4F2-F01 - HIGH - FIXED:** reimbursement lacked durable origin attribution, so
+  cancelling reimbursed Expense funding could create unsupported negative Owner liability.
+  Backend Owner Option A requires explicit reimbursement reversal before any consumed
+  funding origin can be removed. Migration `0040_owner_reimbursement_attribution.sql`
+  adds `ledger.owner_reimbursement_allocations`: deterministic IDs, positive amounts,
+  Store-scoped composite lineage, pair uniqueness, funding index, forced RLS and
+  append-only/audit protection. Existing Owner/Money ledgers remain balance authorities.
+  FIFO uses occurrence then UUID; eligible origins are loans, immediate/later Expense
+  funding, Supplier funding and genuine loan replacements, excluding equity and inverses.
+  Existing Store locks serialize capacity and funding correction. API dependency error:
+  `OWNER_FUNDING_REIMBURSED` (409).
+- **S4F2-F02 - HIGH - FIXED:** cancellation removed P1 Expense/profit recognition while
+  producing no P2 counter-effect; correction activity also grouped under P1. Backend Owner
+  Option B preserves P1 and reports reversal in P2. Shared application projections combine
+  original Expense facts with durable applied correction outcomes. Expense report rows
+  expose event type, Expense identity and correction identity; typed version-scoped cursors
+  preserve pagination. Profit, daily/monthly and dashboard recognition use the same basis.
+  Current paid/outstanding fields remain current settlement reads, not historical snapshots.
+- **S4F2-F03 - MEDIUM - FIXED:** correction/replacement reused one enclosing operation ID
+  when creating two distinct periods, violating period-operation uniqueness. The approved
+  narrow contract exception derives an internal replacement-period provisioning ID from
+  trusted Store, parent operation and canonical replacement period with discriminator
+  `accounting-period-provision:replacement`. Business/replay identities, period UUIDs and
+  boundaries, lifecycle and constraints remain unchanged. **F03 database/migration delta 0.**
+
+Verification used disposable real PostgreSQL databases and normal runtime/auth roles.
+The single consolidated command was:
+
+```text
+npm.cmd run test:integration -- --runTestsByPath test/expense-correction.integration-spec.ts --testNamePattern 'S4F2'
+```
+
+**23 passed / 13 deliberately excluded / 51.876 s / exit 0.** Three directly adjacent
+existing Expense lifecycle tests also passed at the F01 checkpoint; their evidence was
+retained without a broad rerun. Original financial failures remain in local ignored logs.
+Initial fixture parameter typing, row-order and test static-typing/nullability issues were
+corrected without changing economic assertions. After the consolidated run only test typing
+and explicit missing-fact guards changed; typecheck and lint were repeated successfully.
+
+`typecheck`, `lint`, `build`, `db:migrate:verify`, `db:check`, and working/staged
+`git diff --check`: **PASS**. PostgreSQL **18.4 / local DOCANA / dokana_runtime_login
+verified / 40 applied / 0 pending / ceiling 0040**. Clean install through 0040 and
+0039-to-0040 upgrade **PASS**; migrations 0001-0039 and immutable reference baseline
+unchanged. Before development application, administrative preflight found reimbursement
+count/Store count/amount **0**, Owner facts **0**; no historical inference, backfill or
+data deletion. Applied 0040 was never edited. Cleanup: temporary databases **0**, idle
+test transactions **0**, development Stores/Users/Expenses/Expense Payments/Money/Owner
+facts/allocations **0**; Stage 4F fixture residue **0**.
+
+Implementation/migration/tests/contracts commit: `bd49429`; Roadmap closure committed
+separately. Changed scope is the authorized allocation relation and Drizzle schema, shared
+Owner insertion/correction guards, Expense reporting/provisioning, report/OpenAPI/dashboard
+reads, one integration file and the two existing contracts. No dependency/environment change
+or migration 0041. **Cross-stage compatibility: PASS for the focused required proofs.**
+
+Full-repository/unit suites, recovery/DR and baseline `06_runtime_tests.sql` campaigns were
+not run. This is bounded Stage 4F verification, not production approval or external Fable
+sign-off. Stage 5 deferrals include offline synchronization/restore treatment of the new
+immutable allocation metadata, broader report/date campaigns and unrelated domains.
+**Stage 4F PASS - ready for Stage 5 under the owner's progression gate. Stage 5 was not started.**
