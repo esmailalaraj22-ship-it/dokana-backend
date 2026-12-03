@@ -10,6 +10,7 @@ import type { AuthenticatedPrincipal } from '../auth/auth.types';
 import { DatabaseService } from '../database/database.service';
 import type { TenantTransactionContext } from '../database/database.types';
 import { ChangePullRepository } from './change-pull.repository';
+import { sqliteSchemaVersion } from './bootstrap-datasets';
 import type { ChangePullItem, ChangePullResponse, ChangePullRow } from './change-pull.types';
 import type { PullChangesQueryDto } from './dto/pull-changes-query.dto';
 import {
@@ -20,8 +21,8 @@ import {
 
 const defaultPageSize = 100;
 const supportedStreamGeneration = 1;
-const supportedChangeContractVersion = 1;
-const supportedRepresentationVersion = 1;
+const supportedChangeContractVersion = 2;
+const supportedRepresentationVersion = 2;
 
 function databaseError(error: unknown): { code?: string; message?: string } {
   let candidate: unknown = error;
@@ -71,6 +72,7 @@ export class ChangePullService {
     if (cursor.recoveryGenerationId !== principal.recoveryGenerationId) {
       throw this.rebootstrapRequired();
     }
+    if (cursor.sqliteSchemaVersion !== sqliteSchemaVersion) throw this.rebootstrapRequired();
     const limit = query.limit ?? defaultPageSize;
 
     try {
@@ -94,7 +96,7 @@ export class ChangePullService {
         this.assertPage(rows, cursor.sequence, bounds.headSequence, limit);
         const lastSequence = rows.at(-1)?.storeSequence ?? cursor.sequence;
         return {
-          changeFeedVersion: 1,
+          changeFeedVersion: 2,
           changes: rows.map((row) => this.mapChange(row)),
           nextCursor: this.cursors.issue(
             context.storeId,
@@ -153,8 +155,8 @@ export class ChangePullService {
     return {
       sequence: row.storeSequence.toString(),
       eventId: row.eventId,
-      changeContractVersion: 1,
-      representationVersion: 1,
+      changeContractVersion: 2,
+      representationVersion: 2,
       entityType: row.entityType,
       entityKey: row.entityKey,
       entityId: row.entityId,

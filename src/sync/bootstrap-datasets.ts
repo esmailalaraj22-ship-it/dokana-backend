@@ -1,10 +1,10 @@
 import type { BootstrapDatasetDefinition } from './bootstrap.types';
 
 export const bootstrapPageSize = 100;
-export const bootstrapVersion = 1 as const;
-export const syncProtocolVersion = 1 as const;
-export const syncChangeFeedVersion = 1 as const;
-export const sqliteSchemaVersion = 10_300 as const;
+export const bootstrapVersion = 2 as const;
+export const syncProtocolVersion = 2 as const;
+export const syncChangeFeedVersion = 2 as const;
+export const sqliteSchemaVersion = 10_600 as const;
 
 // The order follows local dependency roots before immutable transactions and their effects.
 // Every relation and ordering expression is a closed server-side allow-list.
@@ -13,7 +13,9 @@ export const bootstrapBusinessDatasets: readonly BootstrapDatasetDefinition[] = 
   {
     id: 'devices',
     relation: 'ledger.devices',
-    scope: 'current-device',
+    // Historical facts retain their originating device. These are the same
+    // Store-owned ledger identities already exposed by the device change feed.
+    scope: 'store',
     orderBy: 'source.id',
   },
   {
@@ -104,6 +106,12 @@ export const bootstrapBusinessDatasets: readonly BootstrapDatasetDefinition[] = 
     orderBy: 'source.id',
   },
   { id: 'expenses', relation: 'ledger.expenses', scope: 'store', orderBy: 'source.id' },
+  {
+    id: 'expense_correction_history',
+    relation: 'sync.expense_correction_history',
+    scope: 'store',
+    orderBy: 'source.id',
+  },
   {
     id: 'money_transfers',
     relation: 'ledger.money_transfers',

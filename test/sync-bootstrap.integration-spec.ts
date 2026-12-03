@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { activateBootstrapInSqlite, bootstrapPageKey } from './sqlite-bootstrap-reference';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rename, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { INestApplication } from '@nestjs/common';
@@ -21,14 +21,8 @@ import {
   BOOTSTRAP_ARTIFACT_ROOT,
   BootstrapArtifactStore,
 } from '../src/sync/bootstrap-artifact.store';
-import { bootstrapChecksum, canonicalBootstrapJson } from '../src/sync/bootstrap-canonical-json';
 import { bootstrapBusinessDatasets } from '../src/sync/bootstrap-datasets';
-import type {
-  BootstrapJsonValue,
-  BootstrapManifest,
-  BootstrapPage,
-  BootstrapRecord,
-} from '../src/sync/bootstrap.types';
+import type { BootstrapManifest, BootstrapPage } from '../src/sync/bootstrap.types';
 import type { ChangePullResponse } from '../src/sync/change-pull.types';
 import { SyncCursorService } from '../src/sync/sync-cursor.service';
 import { createTestPool, readLocalPostgresTestEnvironment } from './postgresql-test-environment';
@@ -38,218 +32,12 @@ const describeWithPostgres = environment ? describe : describe.skip;
 
 jest.setTimeout(180_000);
 
-const sqliteReferenceRoot = resolve(process.cwd(), 'database/reference/backend_database_reference');
-const sqliteBaseSchema = readFileSync(
-  join(sqliteReferenceRoot, 'sqlite_shop_ledger_schema_v1_1.sql'),
-  'utf8',
-);
-const sqliteSettingsPatch = readFileSync(
-  join(sqliteReferenceRoot, 'sqlite_v1_2_settings_patch.sql'),
-  'utf8',
-);
-const sqliteSyncParityPatch = readFileSync(
-  join(sqliteReferenceRoot, 'sqlite_v1_3_sync_parity_patch.sql'),
-  'utf8',
-);
-
-type SqliteValue = null | number | bigint | string;
-
-interface SqliteColumn {
-  name: string;
-  type: string;
-}
-
 interface SqliteActivationState {
   datasetStatus: string;
   safeBaseCursor: string;
   activeDatasetId: string;
   bootstrapGenerationId: string;
   lastSafeCursor: string;
-}
-
-function bootstrapPageKey(datasetId: string, pageNumber: number): string {
-  return `${datasetId}:${pageNumber.toString()}`;
-}
-
-function bootstrapDatasetChecksum(pageChecksums: readonly string[]): string {
-  const hash = createHash('sha256');
-  for (const checksum of pageChecksums) hash.update(checksum).update('\n');
-  return hash.digest('hex');
-}
-
-function verifyBootstrapDownload(
-  manifest: BootstrapManifest,
-  pages: ReadonlyMap<string, BootstrapPage>,
-): void {
-  const { manifestChecksum, ...manifestCore } = manifest;
-  if (bootstrapChecksum(manifestCore as unknown as BootstrapJsonValue) !== manifestChecksum) {
-    throw new Error('BOOTSTRAP_MANIFEST_CHECKSUM_MISMATCH');
-  }
-
-  for (const dataset of manifest.datasets) {
-    const pageChecksums: string[] = [];
-    let recordCount = 0;
-    for (let pageNumber = 1; pageNumber <= dataset.pageCount; pageNumber += 1) {
-      const page = pages.get(bootstrapPageKey(dataset.id, pageNumber));
-      if (!page) throw new Error('BOOTSTRAP_PAGE_MISSING');
-      const { checksum, ...pageCore } = page;
-      if (
-        bootstrapChecksum(pageCore) !== checksum ||
-        page.sessionId !== manifest.sessionId ||
-        page.snapshotId !== manifest.snapshotId ||
-        page.datasetId !== dataset.id ||
-        page.pageNumber !== pageNumber ||
-        page.recordCount !== page.records.length
-      ) {
-        throw new Error('BOOTSTRAP_PAGE_CHECKSUM_MISMATCH');
-      }
-      pageChecksums.push(checksum);
-      recordCount += page.recordCount;
-    }
-    if (
-      recordCount !== dataset.recordCount ||
-      bootstrapDatasetChecksum(pageChecksums) !== dataset.checksum
-    ) {
-      throw new Error('BOOTSTRAP_DATASET_CHECKSUM_MISMATCH');
-    }
-  }
-}
-
-function createCurrentSqliteDatabase(databasePath: string): DatabaseSync {
-  const database = new DatabaseSync(databasePath);
-  database.exec(sqliteBaseSchema);
-  database.exec(sqliteSettingsPatch);
-  database.exec(sqliteSyncParityPatch);
-  return database;
-}
-
-function toSqliteValue(value: BootstrapJsonValue, columnType: string): SqliteValue {
-  if (value === null) return null;
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  if (typeof value === 'number') return value;
-  if (typeof value !== 'string') return canonicalBootstrapJson(value);
-  if (columnType.toUpperCase() !== 'INTEGER') return value;
-  if (/^-?\d+$/.test(value)) return BigInt(value);
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) throw new Error('BOOTSTRAP_INTEGER_NOT_REPRESENTABLE');
-  return BigInt(timestamp);
-}
-
-function insertBootstrapRecord(
-  database: DatabaseSync,
-  datasetId: string,
-  record: BootstrapRecord,
-): void {
-  if (!/^[a-z][a-z0-9_]{0,62}$/.test(datasetId)) {
-    throw new Error('BOOTSTRAP_DATASET_IDENTIFIER_INVALID');
-  }
-  const columns = database
-    .prepare(`select name, type from pragma_table_info(?) order by cid`)
-    .all(datasetId) as unknown as SqliteColumn[];
-  if (columns.length === 0) throw new Error('BOOTSTRAP_SQLITE_DATASET_MISSING');
-  const columnByName = new Map(columns.map((column) => [column.name, column]));
-  const selected = Object.keys(record).filter((name) => columnByName.has(name));
-  if (selected.length === 0) throw new Error('BOOTSTRAP_SQLITE_RECORD_NOT_REPRESENTABLE');
-  const quotedColumns = selected.map((name) => `"${name}"`).join(', ');
-  const placeholders = selected.map(() => '?').join(', ');
-  const values = selected.map((name) =>
-    toSqliteValue(record[name] ?? null, columnByName.get(name)?.type ?? ''),
-  );
-  database
-    .prepare(`insert into "${datasetId}" (${quotedColumns}) values (${placeholders})`)
-    .run(...values);
-}
-
-function activateBootstrapInSqlite(
-  databasePath: string,
-  manifest: BootstrapManifest,
-  pages: ReadonlyMap<string, BootstrapPage>,
-): void {
-  const database = createCurrentSqliteDatabase(databasePath);
-  try {
-    database.exec('begin immediate');
-    database
-      .prepare(
-        `insert into local_dataset_state(
-           singleton_id, store_id, device_id, dataset_id, bootstrap_generation_id,
-           snapshot_id, protocol_version, change_feed_version, dataset_status, started_at
-         ) values (1, ?, ?, ?, ?, ?, ?, ?, 'staging', ?)`,
-      )
-      .run(
-        manifest.storeId,
-        manifest.deviceId,
-        manifest.datasetId,
-        manifest.bootstrapGenerationId,
-        manifest.snapshotId,
-        manifest.protocolVersion,
-        manifest.changeFeedVersion,
-        BigInt(Date.parse(manifest.serverTime)),
-      );
-
-    verifyBootstrapDownload(manifest, pages);
-    for (const dataset of manifest.datasets) {
-      for (let pageNumber = 1; pageNumber <= dataset.pageCount; pageNumber += 1) {
-        const page = pages.get(bootstrapPageKey(dataset.id, pageNumber));
-        if (!page) throw new Error('BOOTSTRAP_PAGE_MISSING');
-        for (const record of page.records) insertBootstrapRecord(database, dataset.id, record);
-      }
-    }
-
-    if (database.prepare('pragma foreign_key_check').all().length !== 0) {
-      throw new Error('BOOTSTRAP_SQLITE_FOREIGN_KEY_FAILURE');
-    }
-    const quickCheck = database.prepare('pragma quick_check').get() as
-      { quick_check?: string } | undefined;
-    if (quickCheck?.quick_check !== 'ok') throw new Error('BOOTSTRAP_SQLITE_INTEGRITY_FAILURE');
-
-    const checksums = Object.fromEntries(
-      manifest.datasets.map((dataset) => [dataset.id, dataset.checksum]),
-    );
-    const activatedAt = BigInt(Date.parse(manifest.serverTime));
-    database
-      .prepare(
-        `update local_dataset_state
-         set dataset_status = 'validated', validated_at = ?, checksum_manifest_json = ?
-         where singleton_id = 1`,
-      )
-      .run(activatedAt, canonicalBootstrapJson(checksums));
-    database
-      .prepare(
-        `insert into sync_state(
-           store_id, device_id, protocol_version, change_feed_version,
-           last_safe_cursor, active_dataset_id, bootstrap_generation_id,
-           cursor_application_status, last_success_at, pending_count
-         ) values (?, ?, ?, ?, ?, ?, ?, 'ready', ?, 0)`,
-      )
-      .run(
-        manifest.storeId,
-        manifest.deviceId,
-        manifest.protocolVersion,
-        manifest.changeFeedVersion,
-        manifest.baseCursor,
-        manifest.datasetId,
-        manifest.bootstrapGenerationId,
-        activatedAt,
-      );
-    database
-      .prepare(
-        `update local_dataset_state
-         set dataset_status = 'active', activated_at = ?, safe_base_cursor = ?
-         where singleton_id = 1 and dataset_status = 'validated'`,
-      )
-      .run(activatedAt, manifest.baseCursor);
-    database.exec('commit');
-    database.exec('pragma wal_checkpoint(truncate)');
-  } catch (error) {
-    try {
-      database.exec('rollback');
-    } catch {
-      // The transaction may already have completed.
-    }
-    throw error;
-  } finally {
-    database.close();
-  }
 }
 
 interface Identity {
@@ -402,7 +190,7 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
 
   async function startBootstrap(identity: Identity): Promise<BootstrapManifest> {
     const response = await authorized(identity, 'post', '/v1/sync/bootstrap')
-      .send({ bootstrapVersion: 1, licenseId: identity.licenseId })
+      .send({ bootstrapVersion: 2, licenseId: identity.licenseId })
       .expect(200);
     return bodyAsRecord(response) as unknown as BootstrapManifest;
   }
@@ -619,10 +407,10 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
     }>(sideEffectQuery, [fixture.stores.a]);
     const manifest = await startBootstrap(identityA);
     expect(manifest).toMatchObject({
-      bootstrapVersion: 1,
-      protocolVersion: 1,
-      changeFeedVersion: 1,
-      sqliteSchemaVersion: 10_300,
+      bootstrapVersion: 2,
+      protocolVersion: 2,
+      changeFeedVersion: 2,
+      sqliteSchemaVersion: 10_600,
       storeId: fixture.stores.a,
       deviceId: identityA.deviceId,
       status: 'ready',
@@ -636,7 +424,7 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
     expect(manifest.snapshotId).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.manifestChecksum).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.recoveryGenerationId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(manifest.baseCursor).toMatch(/^sc2\./);
+    expect(manifest.baseCursor).toMatch(/^sc4\./);
 
     const ids = manifest.datasets.map((dataset) => dataset.id);
     expect(ids).toEqual([
@@ -745,12 +533,12 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
     expect(basePosition).toBeDefined();
     expect(BigInt(body.changes[0]?.sequence ?? '-1')).toBe((basePosition?.sequence ?? -2n) + 1n);
     expect(body).toMatchObject({
-      changeFeedVersion: 1,
+      changeFeedVersion: 2,
       hasMore: false,
       changes: [
         {
-          changeContractVersion: 1,
-          representationVersion: 1,
+          changeContractVersion: 2,
+          representationVersion: 2,
           entityType: 'customer',
           entityId: customerAIds[0],
           entityVersion: '9007199254740994',
@@ -763,7 +551,7 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
         },
       ],
     });
-    expect(body.nextCursor).toMatch(/^sc2\./);
+    expect(body.nextCursor).toMatch(/^sc4\./);
 
     const empty = await authorized(
       identityA,
@@ -870,7 +658,7 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
         exactQuantity.setReadBigInts(true);
         expect(exactQuantity.get(fixture.product)).toEqual({ value: 9_007_199_254_740_993n });
         expect(activeDatabase.prepare('pragma user_version').get()).toEqual({
-          user_version: 10_300,
+          user_version: 10_600,
         });
         expect(activeDatabase.prepare('pragma quick_check').all()).toEqual([{ quick_check: 'ok' }]);
         expect(activeDatabase.prepare('pragma foreign_key_check').all()).toEqual([]);
@@ -891,8 +679,8 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
     ).expect(404);
 
     await authorized(identityA, 'post', '/v1/sync/bootstrap')
-      .send({ bootstrapVersion: 2, licenseId: identityA.licenseId })
-      .expect(400);
+      .send({ bootstrapVersion: 1, licenseId: identityA.licenseId })
+      .expect(410);
 
     for (const status of ['suspended', 'archived'] as const) {
       await fixturePool.query(`update ledger.stores set status = $2 where id = $1`, [
@@ -900,7 +688,7 @@ describeWithPostgres('S19.4 consistent initial bootstrap', () => {
         status,
       ]);
       await authorized(identityA, 'post', '/v1/sync/bootstrap')
-        .send({ bootstrapVersion: 1, licenseId: identityA.licenseId })
+        .send({ bootstrapVersion: 2, licenseId: identityA.licenseId })
         .expect(401);
       await fixturePool.query(`update ledger.stores set status = 'active' where id = $1`, [
         fixture.stores.a,

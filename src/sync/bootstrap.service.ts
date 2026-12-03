@@ -85,7 +85,13 @@ export class BootstrapService {
     command: BootstrapStartCommand,
   ): Promise<BootstrapManifest> {
     this.assertContext(principal, context);
-    if (command.bootstrapVersion !== bootstrapVersion || !isUuid(command.licenseId)) {
+    if (command.bootstrapVersion !== bootstrapVersion) {
+      throw new GoneException({
+        code: 'SYNC_REBOOTSTRAP_REQUIRED',
+        message: 'Upgrade the replication contract and start a new bootstrap.',
+      });
+    }
+    if (!isUuid(command.licenseId)) {
       throw this.validationError();
     }
 
@@ -158,6 +164,23 @@ export class BootstrapService {
         manifest.recoveryGenerationId !== principal.recoveryGenerationId
       ) {
         throw new BootstrapArtifactNotFoundError();
+      }
+      const compatibility = manifest as {
+        bootstrapVersion: number;
+        protocolVersion: number;
+        changeFeedVersion: number;
+        sqliteSchemaVersion: number;
+      };
+      if (
+        compatibility.bootstrapVersion !== bootstrapVersion ||
+        compatibility.protocolVersion !== syncProtocolVersion ||
+        compatibility.changeFeedVersion !== syncChangeFeedVersion ||
+        compatibility.sqliteSchemaVersion !== sqliteSchemaVersion
+      ) {
+        throw new GoneException({
+          code: 'SYNC_REBOOTSTRAP_REQUIRED',
+          message: 'Upgrade the replication contract and start a new bootstrap.',
+        });
       }
       return await this.artifacts.readPage(manifest, datasetId, pageNumber);
     } catch (error) {

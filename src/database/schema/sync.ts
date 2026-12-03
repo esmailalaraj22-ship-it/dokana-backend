@@ -180,7 +180,7 @@ export const storeChangeEventsV1 = syncSchema.table(
       .references(() => stores.id, { onDelete: 'cascade' }),
     storeSequence: bigint('store_sequence', { mode: 'bigint' }).notNull(),
     eventId: uuid('event_id').notNull().defaultRandom(),
-    contractVersion: smallint('contract_version').notNull().default(1),
+    contractVersion: smallint('contract_version').notNull().default(2),
     entityType: text('entity_type').notNull(),
     entityKey: text('entity_key').notNull(),
     entityId: uuid('entity_id'),
@@ -209,12 +209,12 @@ export const storeChangeEventsV1 = syncSchema.table(
       foreignColumns: [devices.storeId, devices.id],
     }).onDelete('restrict'),
     check('store_change_events_v1_store_sequence_check', sql`${table.storeSequence} > 0`),
-    check('store_change_events_v1_contract_version_check', sql`${table.contractVersion} = 1`),
+    check('store_change_events_v1_contract_version_check', sql`${table.contractVersion} in (1,2)`),
     check('store_change_events_v1_entity_version_check', sql`${table.entityVersion} >= 1`),
     check(
       'store_change_events_v1_representation_pair_check',
       sql`(${table.representationVersion} is null and ${table.representation} is null)
-          or (${table.representationVersion} = 1 and jsonb_typeof(${table.representation}) = 'object')`,
+          or (${table.representationVersion} in (1,2) and jsonb_typeof(${table.representation}) = 'object')`,
     ),
     index('idx_store_change_events_v1_entity').on(
       table.storeId,

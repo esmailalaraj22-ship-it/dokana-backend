@@ -37,7 +37,7 @@ describe('bootstrap canonical integrity and artifacts', () => {
     );
 
     const page = await writer.writePage({
-      bootstrapVersion: 1,
+      bootstrapVersion: 2,
       sessionId,
       snapshotId: 'a'.repeat(64),
       datasetId: 'customers',
@@ -46,10 +46,10 @@ describe('bootstrap canonical integrity and artifacts', () => {
       records: [{ id: '19040000-0000-4000-8000-000000000002', balance_minor: '9' }],
     });
     const manifestCore: BootstrapManifestCore = {
-      bootstrapVersion: 1,
-      protocolVersion: 1,
-      changeFeedVersion: 1,
-      sqliteSchemaVersion: 10_300,
+      bootstrapVersion: 2,
+      protocolVersion: 2,
+      changeFeedVersion: 2,
+      sqliteSchemaVersion: 10_600,
       sessionId,
       datasetId: sessionId,
       bootstrapGenerationId: sessionId,

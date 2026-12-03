@@ -117,17 +117,17 @@ export class BootstrapEncodingResponseDto {
 }
 
 export class BootstrapManifestResponseDto {
-  @ApiProperty({ enum: [1] })
-  bootstrapVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  bootstrapVersion!: 2;
 
-  @ApiProperty({ enum: [1] })
-  protocolVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  protocolVersion!: 2;
 
-  @ApiProperty({ enum: [1] })
-  changeFeedVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  changeFeedVersion!: 2;
 
-  @ApiProperty({ enum: [10300] })
-  sqliteSchemaVersion!: 10300;
+  @ApiProperty({ enum: [10600] })
+  sqliteSchemaVersion!: 10600;
 
   @ApiProperty({ type: String, format: 'uuid' })
   sessionId!: string;
@@ -198,11 +198,11 @@ export class ChangePullItemResponseDto {
   @ApiProperty({ type: String, format: 'uuid' })
   eventId!: string;
 
-  @ApiProperty({ enum: [1] })
-  changeContractVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  changeContractVersion!: 2;
 
-  @ApiProperty({ enum: [1] })
-  representationVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  representationVersion!: 2;
 
   @ApiProperty({ type: String })
   entityType!: string;
@@ -236,8 +236,8 @@ export class ChangePullItemResponseDto {
 }
 
 export class ChangePullResponseDto {
-  @ApiProperty({ enum: [1] })
-  changeFeedVersion!: 1;
+  @ApiProperty({ enum: [2] })
+  changeFeedVersion!: 2;
 
   @ApiProperty({ type: () => [ChangePullItemResponseDto] })
   changes!: ChangePullItemResponseDto[];

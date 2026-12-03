@@ -340,7 +340,7 @@ describeWithPostgres('S19.5 offline operation push and canonical domain applicat
     const response = await request(server)
       .post('/v1/sync/bootstrap')
       .set('authorization', `Bearer ${login.accessToken}`)
-      .send({ bootstrapVersion: 1, licenseId: license.license.payload.licenseId })
+      .send({ bootstrapVersion: 2, licenseId: license.license.payload.licenseId })
       .expect(200);
     return responseBody(response) as BootstrapManifest;
   }
@@ -1419,11 +1419,11 @@ describeWithPostgres('S19.5 offline operation push and canonical domain applicat
     const firstPage = await pull(cursor, 2);
     const retriedFirstPage = await pull(cursor, 2);
     expect(retriedFirstPage).toEqual(firstPage);
-    expect(firstPage).toMatchObject({ changeFeedVersion: 1, hasMore: true });
+    expect(firstPage).toMatchObject({ changeFeedVersion: 2, hasMore: true });
     expect(firstPage.changes).toHaveLength(2);
 
     const secondPage = await pull(firstPage.nextCursor, 2);
-    expect(secondPage).toMatchObject({ changeFeedVersion: 1, hasMore: false });
+    expect(secondPage).toMatchObject({ changeFeedVersion: 2, hasMore: false });
     expect(secondPage.changes).toHaveLength(1);
     const changes = [...firstPage.changes, ...secondPage.changes];
     expect(changes.map((change) => change.operationId)).toEqual([
@@ -1437,7 +1437,7 @@ describeWithPostgres('S19.5 offline operation push and canonical domain applicat
       (BigInt(baseline) + 3n).toString(),
     ]);
     expect(changes.every((change) => change.entityType === 'customer')).toBe(true);
-    expect(changes.every((change) => change.representationVersion === 1)).toBe(true);
+    expect(changes.every((change) => change.representationVersion === 2)).toBe(true);
     expect(changes.map((change) => change.representation.version)).toEqual(['1', '2', '3']);
 
     const headBeforeReplay = await streamHead();
@@ -1990,10 +1990,10 @@ describeWithPostgres('S19.5 offline operation push and canonical domain applicat
     if (!cursorService) throw new Error('S19 cursor service is unavailable.');
     const basePosition = cursorService.decode(manifest.baseCursor);
     expect(manifest).toMatchObject({
-      bootstrapVersion: 1,
-      protocolVersion: 1,
-      changeFeedVersion: 1,
-      sqliteSchemaVersion: 10_300,
+      bootstrapVersion: 2,
+      protocolVersion: 2,
+      changeFeedVersion: 2,
+      sqliteSchemaVersion: 10_600,
       storeId: fixture.storeId,
       deviceId: fixture.deviceId,
       status: 'ready',
@@ -2243,7 +2243,7 @@ describeWithPostgres('S19.5 offline operation push and canonical domain applicat
     expect(operationIds).not.toContain(rejectedOperationId);
     expect(
       changes.every(
-        (change) => change.changeContractVersion === 1 && change.representationVersion === 1,
+        (change) => change.changeContractVersion === 2 && change.representationVersion === 2,
       ),
     ).toBe(true);
     expect(

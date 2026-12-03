@@ -817,7 +817,7 @@ describeWithPostgres('S22.5 integrated disaster-recovery drill', () => {
         await request(sourceApp.server)
           .post('/v1/sync/bootstrap')
           .set(authorization(ownerA))
-          .send({ bootstrapVersion: 1, licenseId: oldLicense.license.payload.licenseId })
+          .send({ bootstrapVersion: 2, licenseId: oldLicense.license.payload.licenseId })
           .expect(200),
       ) as unknown as BootstrapManifest;
 
@@ -1504,7 +1504,7 @@ describeWithPostgres('S22.5 integrated disaster-recovery drill', () => {
           await request(targetApp.server)
             .post('/v1/sync/bootstrap')
             .set(authorization(ownerA))
-            .send({ bootstrapVersion: 1, licenseId: freshLicense.license.payload.licenseId })
+            .send({ bootstrapVersion: 2, licenseId: freshLicense.license.payload.licenseId })
             .expect(200),
         ) as unknown as BootstrapManifest;
         bootstrapCompletedAt = new Date().toISOString();

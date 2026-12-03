@@ -27,10 +27,10 @@ export interface BootstrapActivationContract {
 }
 
 export interface BootstrapManifestCore {
-  bootstrapVersion: 1;
-  protocolVersion: 1;
-  changeFeedVersion: 1;
-  sqliteSchemaVersion: 10300;
+  bootstrapVersion: 2;
+  protocolVersion: 2;
+  changeFeedVersion: 2;
+  sqliteSchemaVersion: 10600;
   sessionId: string;
   datasetId: string;
   bootstrapGenerationId: string;
@@ -58,7 +58,7 @@ export interface BootstrapManifest extends BootstrapManifestCore {
 }
 
 export interface BootstrapPageCore {
-  bootstrapVersion: 1;
+  bootstrapVersion: 2;
   sessionId: string;
   snapshotId: string;
   datasetId: string;

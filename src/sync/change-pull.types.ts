@@ -24,8 +24,8 @@ export interface ChangePullRow {
 export interface ChangePullItem {
   sequence: string;
   eventId: string;
-  changeContractVersion: 1;
-  representationVersion: 1;
+  changeContractVersion: 2;
+  representationVersion: 2;
   entityType: string;
   entityKey: string;
   entityId: string | null;
@@ -39,7 +39,7 @@ export interface ChangePullItem {
 }
 
 export interface ChangePullResponse {
-  changeFeedVersion: 1;
+  changeFeedVersion: 2;
   changes: ChangePullItem[];
   nextCursor: string;
   hasMore: boolean;

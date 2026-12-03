@@ -55,11 +55,11 @@ describe('ChangePullService', () => {
   let cursors: jest.Mocked<Pick<SyncCursorService, 'decode' | 'issue'>>;
   let service: ChangePullService;
 
-  function row(sequence: bigint, representationVersion = 1): ChangePullRow {
+  function row(sequence: bigint, representationVersion = 2): ChangePullRow {
     return {
       storeSequence: sequence,
       eventId: randomUUID(),
-      contractVersion: 1,
+      contractVersion: 2,
       representationVersion,
       entityType: 'customer',
       entityKey: randomUUID(),
@@ -94,6 +94,7 @@ describe('ChangePullService', () => {
       decode: jest.fn().mockReturnValue({
         storeId: context.storeId,
         recoveryGenerationId,
+        sqliteSchemaVersion: 10600,
         sequence: 10n,
       }),
       issue: jest.fn((_storeId, _generationId, sequence) => `cursor-${sequence.toString()}`),
@@ -114,13 +115,13 @@ describe('ChangePullService', () => {
     );
     expect(repository.readPage).toHaveBeenCalledWith(transaction, context.storeId, 10n, 2);
     expect(response).toMatchObject({
-      changeFeedVersion: 1,
+      changeFeedVersion: 2,
       nextCursor: 'cursor-12',
       hasMore: false,
       changes: [
         {
           sequence: '11',
-          representationVersion: 1,
+          representationVersion: 2,
           entityVersion: '9223372036854775807',
           representation: { amount_minor: '9007199254740993' },
         },
@@ -153,6 +154,7 @@ describe('ChangePullService', () => {
     cursors.decode.mockReturnValueOnce({
       storeId: randomUUID(),
       recoveryGenerationId,
+      sqliteSchemaVersion: 10600,
       sequence: 10n,
     });
     await expect(
@@ -162,6 +164,7 @@ describe('ChangePullService', () => {
     cursors.decode.mockReturnValueOnce({
       storeId: context.storeId,
       recoveryGenerationId,
+      sqliteSchemaVersion: 10600,
       sequence: 9n,
     });
     await expect(service.pull(principal, context, { cursor: 'legacy' })).rejects.toBeInstanceOf(
@@ -171,6 +174,7 @@ describe('ChangePullService', () => {
     cursors.decode.mockReturnValueOnce({
       storeId: context.storeId,
       recoveryGenerationId,
+      sqliteSchemaVersion: 10600,
       sequence: 13n,
     });
     await expect(service.pull(principal, context, { cursor: 'ahead' })).rejects.toBeInstanceOf(
@@ -186,7 +190,7 @@ describe('ChangePullService', () => {
     );
     expect(cursors.issue).not.toHaveBeenCalled();
 
-    repository.readPage.mockResolvedValueOnce([row(11n, 2), row(12n)]);
+    repository.readPage.mockResolvedValueOnce([row(11n, 1), row(12n)]);
     await expect(service.pull(principal, context, { cursor: 'cursor-10' })).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );

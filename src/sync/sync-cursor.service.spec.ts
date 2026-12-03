@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 
 import type { AppConfigService, AuthenticationTokenConfig } from '../config/app-config.service';
 import {
@@ -43,6 +43,7 @@ describe('SyncCursorService', () => {
     expect(cursors.decode(cursor)).toEqual({
       storeId,
       recoveryGenerationId,
+      sqliteSchemaVersion: 10600,
       sequence: 9_223_372_036_854_775_807n,
     });
   });
@@ -55,6 +56,17 @@ describe('SyncCursorService', () => {
     const tampered = `${valid.slice(0, -1)}${replacement}`;
 
     expect(() => cursors.decode('41')).toThrow(LegacySyncCursorError);
+    for (const prefix of ['sc1', 'sc2', 'sc3']) {
+      const oldUnsigned = [prefix, ...valid.split('.').slice(1, 4), '41'].join('.');
+      const oldSigned =
+        oldUnsigned +
+        '.' +
+        createHmac('sha256', Buffer.alloc(32, 2)).update(oldUnsigned).digest('base64url');
+      expect(() => cursors.decode(oldSigned)).toThrow(LegacySyncCursorError);
+    }
+    expect(() => cursors.decode(valid.replace('.10600.', '.10500.'))).toThrow(
+      InvalidSyncCursorError,
+    );
     expect(() => cursors.decode('not-a-cursor')).toThrow(InvalidSyncCursorError);
     expect(() => cursors.decode(tampered)).toThrow(InvalidSyncCursorError);
     expect(() => cursors.issue(randomUUID(), recoveryGenerationId, '9223372036854775808')).toThrow(
@@ -70,7 +82,12 @@ describe('SyncCursorService', () => {
     const cursor = old.issue(storeId, recoveryGenerationId, 7n);
 
     const rotated = service(tokenConfig('new-v2', 4, { 'old-v1': oldSecret }));
-    expect(rotated.decode(cursor)).toEqual({ storeId, recoveryGenerationId, sequence: 7n });
+    expect(rotated.decode(cursor)).toEqual({
+      storeId,
+      recoveryGenerationId,
+      sqliteSchemaVersion: 10600,
+      sequence: 7n,
+    });
     expect(() => service(tokenConfig('new-v2', 4)).decode(cursor)).toThrow(LegacySyncCursorError);
   });
 });

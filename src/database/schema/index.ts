@@ -5,6 +5,7 @@ export * from './inventory';
 export * from './supplier-finance';
 export * from './sales';
 export * from './expenses';
+export * from './expense-correction-history';
 export * from './returns';
 export * from './sync';
 export * from './notifications';

@@ -4,14 +4,17 @@ import { Injectable } from '@nestjs/common';
 
 import { isUuid } from '../common/logging/request-id';
 import { AppConfigService } from '../config/app-config.service';
+import { sqliteSchemaVersion } from './bootstrap-datasets';
 
-const cursorPrefix = 'sc2';
+// sc4 also binds the consumer SQLite schema; the transport/feed remain v2.
+const cursorPrefix = 'sc4';
 const maximumCursorLength = 512;
 const maximumSequence = 9_223_372_036_854_775_807n;
 
 export interface SyncCursorPosition {
   storeId: string;
   recoveryGenerationId: string;
+  sqliteSchemaVersion: number;
   sequence: bigint;
 }
 
@@ -60,7 +63,7 @@ export class SyncCursorService {
     }
     const sequence = parseSequence(sequenceValue.toString());
     const encodedKeyId = Buffer.from(this.activeKeyId, 'utf8').toString('base64url');
-    const unsigned = `${cursorPrefix}.${encodedKeyId}.${normalizedStoreId}.${normalizedGenerationId}.${sequence.toString()}`;
+    const unsigned = `${cursorPrefix}.${encodedKeyId}.${normalizedStoreId}.${normalizedGenerationId}.${sqliteSchemaVersion.toString()}.${sequence.toString()}`;
     const key = this.keys.get(this.activeKeyId);
     if (!key) throw new Error('The active synchronization cursor key is unavailable.');
     return `${unsigned}.${this.signature(unsigned, key)}`;
@@ -72,15 +75,19 @@ export class SyncCursorService {
       throw new InvalidSyncCursorError();
     }
     const parts = value.split('.');
-    if (parts[0] === 'sc1') throw new LegacySyncCursorError();
-    if (parts.length !== 6 || parts[0] !== cursorPrefix) throw new InvalidSyncCursorError();
-    const [, encodedKeyId, storeId, recoveryGenerationId, sequenceValue, signature] = parts;
+    if (parts[0] === 'sc1' || parts[0] === 'sc2' || parts[0] === 'sc3')
+      throw new LegacySyncCursorError();
+    if (parts.length !== 7 || parts[0] !== cursorPrefix) throw new InvalidSyncCursorError();
+    const [, encodedKeyId, storeId, recoveryGenerationId, schemaValue, sequenceValue, signature] =
+      parts;
     if (
       !encodedKeyId ||
       !storeId ||
       !recoveryGenerationId ||
       !sequenceValue ||
       !signature ||
+      !schemaValue ||
+      !/^[1-9][0-9]{0,8}$/.test(schemaValue) ||
       !isUuid(storeId) ||
       !isUuid(recoveryGenerationId)
     ) {
@@ -97,7 +104,7 @@ export class SyncCursorService {
     const key = this.keys.get(keyId);
     if (!key) throw new LegacySyncCursorError();
 
-    const unsigned = `${cursorPrefix}.${encodedKeyId}.${storeId}.${recoveryGenerationId}.${sequenceValue}`;
+    const unsigned = `${cursorPrefix}.${encodedKeyId}.${storeId}.${recoveryGenerationId}.${schemaValue}.${sequenceValue}`;
     if (!/^[A-Za-z0-9_-]{43}$/.test(signature)) throw new InvalidSyncCursorError();
     const expected = Buffer.from(this.signature(unsigned, key), 'ascii');
     const actual = Buffer.from(signature, 'ascii');
@@ -108,6 +115,7 @@ export class SyncCursorService {
     return {
       storeId: storeId.toLowerCase(),
       recoveryGenerationId: recoveryGenerationId.toLowerCase(),
+      sqliteSchemaVersion: Number(schemaValue),
       sequence: parseSequence(sequenceValue),
     };
   }
