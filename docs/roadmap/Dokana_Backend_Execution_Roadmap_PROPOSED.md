@@ -3474,3 +3474,82 @@ not run. This is bounded Stage 4F verification, not production approval or exter
 sign-off. Stage 5 deferrals include offline synchronization/restore treatment of the new
 immutable allocation metadata, broader report/date campaigns and unrelated domains.
 **Stage 4F PASS - ready for Stage 5 under the owner's progression gate. Stage 5 was not started.**
+
+### Independent Stage 5A closure - 2026-12-03
+
+Resumed the existing Stage 5A.2 review from `9abb24dbf8838c0c47f31d2328dd037123f0a368`
+on `main`, preserving the failing proofs, remediation and completed checkpoints.
+**S5A2-01, 04, 03, 02, 06, 05, 07 and FINAL: PASS for bounded server/reference SQLite scope.**
+
+| Candidate | Closure evidence |
+| --- | --- |
+| S5A2-01 | Historical device inclusion, forward/reversal FK closure and committed closed-period Money activation; ordinary new closed-period posting remains rejected. |
+| S5A2-04 | Stable 100+1 Customer pages; real concurrent financial commit excluded from the frozen snapshot and included exactly once through subsequent pull. |
+| S5A2-03 | Split Expense settlement facts, reconstructed paid/due, receipts and safe cursor remain atomic across incomplete download, interrupted apply, pre-cursor failure and retry. |
+| S5A2-02 | Expense Option B original/correction/replacement identities and P1/P2 recognition survive fresh and incremental replication; Owner liability/equity match authoritative deltas. |
+| S5A2-06 | Lossless bigints/milli-units, all inventory fields, known-zero/unknown/known-nonzero cost, dates/periods and reversal lineage; stock projection replacement without reposting; signed schema-bound continuation. |
+| S5A2-05 | Archive/restore representations preserve rows and eligibility. No shared-entity physical-delete HTTP/offline command or persisted draft-child deletion workflow is exposed; additional runtime-role Product delete rejects. No tombstone policy was invented. |
+| S5A2-07 | Partial/corrupt staging cannot activate; frozen-page retry is identical; missing/expired/corrupt artifacts fail closed; membership removal blocks remaining download. |
+
+**Findings: Critical 0 / High 7 FIXED / Medium 0 / Low 0 / unresolved 0 within scope.**
+F01: missing historical devices; F02: premature staging FK checks; F03: historical
+Money import re-entered current-period admission; F04: missing Expense correction
+history; F05: inventory shape/unknown-cost loss; F06: inventory replication reposted
+against the current projection. F07 records the separately confirmed and approved
+S5A2-06 compatibility defect: unbound sc3 accepted 10500 continuation into 10600 data.
+It is a finding identifier, not a renaming of candidate S5A2-07.
+
+Owner-approved remediation comprises historical SQLite patches 10400/10500/10600,
+sanitized Expense correction metadata and coordinated compatibility. Current supported
+generation: **bootstrap 2 / protocol 2 / feed 2 / sc4 / SQLite 10600**. Old sc3 and
+valid signed obsolete schemas return 410 `SYNC_REBOOTSTRAP_REQUIRED` without events
+or next cursor. HMAC, Store/recovery, replay-floor/head, continuation and retry checks
+remain enforced. Older replicas require a compatible consumer and fresh bootstrap.
+
+The only PostgreSQL delta is approved migration
+`0041_expense_correction_replication.sql`: immutable forced-RLS
+`sync.expense_correction_history`, source projection/completion capture, sanitized v2
+publication and replay-boundary sealing. Historical events and migrations 0001-0040
+remain unchanged. Populated two-Store upgrade and canonical clean install through
+0041 passed at the retained F04 checkpoint. Development is **PostgreSQL 18.4 / DOCANA /
+verified dokana_runtime_login / 41 applied / 0 pending / ceiling 0041**. Applied 0041
+was not edited; its SHA256 remains
+`00031742838ba208ddf5073f8568168cbf48641152d862cbcc50b1e40d44d830`. No 0042.
+
+The single consolidated command was:
+
+```text
+npm.cmd run test:integration -- --runTestsByPath test/stage5a-replication.integration-spec.ts
+```
+
+**12 passed / 0 failed / 0 skipped / 40.926 s / exit 0.** After strict test-type and
+scalar/error-formatting cleanup, focused sc4 controls and the inventory proof passed
+again; the final inventory run was **1 passed / 11 intentionally excluded / 28.616 s**.
+Sc4 cursor/pull units: **10 passed**. Earlier migration/canonical proofs were retained.
+`typecheck`, `lint`, `build`, `db:migrate:verify`, `db:check`, and working/staged
+`git diff --check`: **PASS**. No lint rules, RLS, posting guards or accounting assertions
+were weakened. Temporary databases, idle test transactions, Stage 5A Store residue and
+test artifact directories: **0**. Final FK violations and observed partial/duplicate/
+missing economic effects or handoff gaps: **0**.
+
+Implementation/tests/contracts/review report commit: **`8599601`**. Roadmap closure is
+committed separately. Scope and evidence are detailed in
+[Stage 5A closure](../stage5a-review-closure.md),
+[Expense replication v2](../contracts/expense-correction-replication-v2.md), and
+[inventory replication 10600](../contracts/inventory-replication-10600.md).
+No dependency/environment change. Offline push remains v1; push/DR test fixture
+literals were adjusted only for the approved bootstrap/feed cutover.
+
+**Production Flutter/Drift: NOT PRESENT / NOT VERIFIED.** The reference consumer is
+a bounded complete-batch witness with limit=1 receipt cursors, not a general mobile
+engine or memory/scale verification. Customer masters and absence of unintended
+Customer/Supplier ledger effects are covered; a broad populated Customer/Supplier
+financial replay campaign is not claimed. Owner reimbursement allocations are
+**NOT REQUIRED FOR STAGE 5A READ PARITY** of established balances/history; their
+offline write/recovery attribution remains deferred.
+
+Full-repository tests, broad Stage 4 campaigns, offline push, recovery/DR and baseline
+`06_runtime_tests.sql` were not run. This is not production approval or external Fable
+sign-off. **Stage 5B deferrals:** offline writes, conflicts, replay, dependencies and
+admission after archive/period close. **Stage 5C deferrals:** recovery/restore and
+reconstruction of expanded history. **Stage 5A PASS; Stage 5B and Stage 5C not started.**
